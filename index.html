@@ -1,0 +1,2505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The 14 Doors — 3D Psychological Horror Escape Room</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+    :root {
+      --bg-void: #070709;
+      --panel-bg: rgba(13, 13, 17, 0.86);
+      --border-dim: rgba(255, 255, 255, 0.11);
+      --blood: #b91c1c;
+      --blood-glow: rgba(185, 28, 28, 0.45);
+      --amber: #d97706;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: #e5e5e5;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .font-horror {
+      font-family: 'Cormorant Garamond', serif;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    /* Psychological horror vignette & subtle film grain */
+    #horror-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      background: radial-gradient(
+        circle at center,
+        transparent 46%,
+        rgba(2, 2, 4, 0.45) 78%,
+        rgba(0, 0, 0, 0.92) 100%
+      );
+      transition: background 0.4s ease, box-shadow 0.4s ease;
+    }
+
+    #horror-overlay.danger-pulse {
+      animation: dangerPulse 1.3s infinite ease-in-out;
+    }
+
+    @keyframes dangerPulse {
+      0%, 100% {
+        box-shadow: inset 0 0 70px rgba(153, 27, 27, 0.28);
+      }
+      50% {
+        box-shadow: inset 0 0 135px rgba(220, 38, 38, 0.65);
+      }
+    }
+
+    #scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 11;
+      opacity: 0.055;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.25) 0px,
+        rgba(255, 255, 255, 0.25) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+    }
+
+    /* Crosshair */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      margin-top: -5px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.72);
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+      pointer-events: none;
+      z-index: 15;
+      transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    #crosshair.active-target {
+      transform: scale(1.75);
+      border-color: #fca5a5;
+      background-color: rgba(220, 38, 38, 0.45);
+    }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-dim);
+      border-radius: 12px;
+    }
+
+    /* Custom scrollbar for journal */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(220, 38, 38, 0.55);
+    }
+
+    /* Mobile / Touch D-pad controls */
+    .touch-btn {
+      background: rgba(18, 18, 24, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      color: #f3f4f6;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      backdrop-filter: blur(6px);
+    }
+    .touch-btn:active {
+      background: rgba(185, 28, 28, 0.65);
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Atmosphere Overlays -->
+  <div id="horror-overlay"></div>
+  <div id="scanlines"></div>
+
+  <!-- Center Reticle -->
+  <div id="crosshair"></div>
+
+  <!-- Top HUD Bar -->
+  <header id="hud-top" class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Location & Chances -->
+    <div class="glass-panel px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase tracking-widest text-neutral-400">Location</div>
+        <div id="hud-location" class="text-sm font-semibold text-neutral-100">Central Hub (Doors 0–13)</div>
+      </div>
+      <div class="h-7 w-px bg-white/10"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-widest text-neutral-400">Door Lock Chances</div>
+        <div id="hud-chances" class="flex items-center gap-1.5 mt-0.5">
+          <span class="chance-pip w-3 h-3 rounded-full bg-red-600 shadow-[0_0_8px_rgba(220,38,38,0.8)]"></span>
+          <span class="chance-pip w-3 h-3 rounded-full bg-red-600 shadow-[0_0_8px_rgba(220,38,38,0.8)]"></span>
+          <span class="chance-pip w-3 h-3 rounded-full bg-red-600 shadow-[0_0_8px_rgba(220,38,38,0.8)]"></span>
+        </div>
+      </div>
+      <div class="h-7 w-px bg-white/10 hidden sm:block"></div>
+      <div class="hidden sm:block">
+        <div class="text-[10px] uppercase tracking-widest text-neutral-400">Switches (Rm 12)</div>
+        <div id="hud-switches" class="font-mono-tech text-xs font-bold tracking-wider text-amber-400">0000000</div>
+      </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-journal" class="glass-panel px-3.5 py-2 text-xs font-semibold text-neutral-100 hover:bg-white/10 hover:border-red-500/40 transition flex items-center gap-1.5">
+        <span>Story So Far</span>
+        <span id="item-count-badge" class="bg-red-900/80 text-red-200 px-1.5 py-0.5 rounded-md font-mono-tech text-[11px]">0</span>
+      </button>
+      <button id="btn-audio" class="glass-panel px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10 transition" title="Toggle Sound">
+        Audio: ON
+      </button>
+      <button id="btn-help" class="glass-panel px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10 transition">
+        Controls
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast / Event Banner -->
+  <div id="event-toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 max-w-xl w-[92%] pointer-events-none opacity-0 transition-opacity duration-300">
+    <div class="glass-panel border-red-900/50 px-4 py-3 text-center shadow-2xl">
+      <p id="event-toast-text" class="text-sm text-neutral-100 leading-relaxed"></p>
+    </div>
+  </div>
+
+  <!-- Interaction Prompt at Bottom -->
+  <div id="interaction-prompt" class="fixed bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 transition-opacity duration-150">
+    <div class="glass-panel border-amber-500/40 px-4 py-2 flex items-center gap-2.5 text-sm text-amber-200 shadow-lg">
+      <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 font-mono-tech text-xs font-bold text-amber-300">E / CLICK</span>
+      <span id="interaction-label">Open Door</span>
+    </div>
+  </div>
+
+  <!-- Mobile / Touch Movement Controls (shown on touch/small screens) -->
+  <div id="touch-controls" class="fixed bottom-3 left-3 right-3 z-20 flex justify-between items-end pointer-events-none sm:hidden">
+    <div class="grid grid-cols-3 gap-1.5 w-32 h-32 pointer-events-auto">
+      <div></div>
+      <button id="touch-fwd" class="touch-btn">W</button>
+      <div></div>
+      <button id="touch-left" class="touch-btn">A</button>
+      <button id="touch-back" class="touch-btn">S</button>
+      <button id="touch-right" class="touch-btn">D</button>
+    </div>
+    <button id="touch-interact" class="touch-btn px-4 py-3 text-xs uppercase tracking-wider bg-red-950/80 border-red-500/40 pointer-events-auto">
+      Interact
+    </button>
+  </div>
+
+  <!-- Story So Far / Inventory Drawer Modal -->
+  <div id="journal-modal" class="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass-panel max-w-lg w-full max-h-[82vh] flex flex-col overflow-hidden shadow-2xl border-white/15">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 class="font-horror text-2xl font-bold text-red-400 tracking-wide">Your Story So Far</h2>
+          <p class="text-xs text-neutral-400">Collected items, rooms visited, and discovered clues</p>
+        </div>
+        <button id="close-journal" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-xs font-semibold">Close</button>
+      </div>
+      <div id="journal-content" class="p-5 overflow-y-auto custom-scroll space-y-4 text-sm">
+        <!-- Dynamically populated -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls Modal -->
+  <div id="help-modal" class="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass-panel max-w-md w-full p-5 space-y-4 shadow-2xl border-white/15">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h2 class="font-horror text-2xl font-bold text-neutral-100">How to Survive</h2>
+        <button id="close-help" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-xs font-semibold">Close</button>
+      </div>
+      <ul class="space-y-2.5 text-sm text-neutral-300">
+        <li><span class="font-mono-tech text-amber-300 font-semibold">W A S D / Arrows</span> — Walk around the central hub and rooms.</li>
+        <li><span class="font-mono-tech text-amber-300 font-semibold">Mouse Drag</span> (or click canvas for Pointer Lock) — Look around in 360°.</li>
+        <li><span class="font-mono-tech text-amber-300 font-semibold">E or Click</span> — Open numbered doors (0–13), inspect objects, or return to the hub.</li>
+        <li><span class="font-mono-tech text-amber-300 font-semibold">Story So Far</span> — Review everything you've found across the 14 rooms.</li>
+        <li class="text-xs text-neutral-400 pt-1">There are 14 doors in the hub (0 through 13). Gather clues and tools from the rooms to unlock the final escape door in Room 10. You only get <strong class="text-red-400">3 guesses</strong>!</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Interactive Choice / Puzzle Modal -->
+  <div id="choice-modal" class="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div id="choice-card" class="glass-panel max-w-md w-full p-5 space-y-4 shadow-2xl border-red-900/40">
+      <div id="choice-title" class="font-horror text-2xl font-bold text-red-400">Decision</div>
+      <p id="choice-desc" class="text-sm text-neutral-200 leading-relaxed"></p>
+      <div id="choice-extra" class="space-y-2"></div>
+      <div id="choice-buttons" class="flex flex-wrap justify-end gap-2.5 pt-2"></div>
+    </div>
+  </div>
+
+  <!-- Start / End Screen Overlay -->
+  <div id="end-modal" class="fixed inset-0 z-40 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel max-w-xl w-full p-6 sm:p-8 text-center space-y-5 border-red-900/50 shadow-[0_0_80px_rgba(127,29,29,0.35)]">
+      <div id="end-kicker" class="text-xs uppercase tracking-[0.28em] text-red-500 font-semibold">Psychological Horror Escape</div>
+      <h1 id="end-title" class="font-horror text-4xl sm:text-5xl font-bold text-neutral-100 leading-tight">The 14 Doors</h1>
+      <p id="end-message" class="text-sm sm:text-base text-neutral-300 leading-relaxed max-w-lg mx-auto">
+        Welcome to my escape room game. You are in a room and there are 14 doors around you.
+        One of them is the door for your freedom. Find the correct one and enter the 4 digit password.
+        The digits can be found behind the other 13 doors. Find the digits and free yourself.
+      </p>
+      <div id="end-stats" class="hidden text-xs font-mono-tech text-neutral-400 bg-black/40 rounded-lg p-3 border border-white/10"></div>
+      <div class="pt-2 flex justify-center">
+        <button id="btn-start-restart" class="px-7 py-3 rounded-xl bg-red-700 hover:bg-red-600 active:scale-[0.99] text-white font-semibold text-sm tracking-wide shadow-[0_0_25px_rgba(185,28,28,0.55)] transition">
+          Enter the Dark Room
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * PROCEDURAL HORROR AUDIO ENGINE (Web Audio API)
+     * Synthesizes eerie drones, footsteps, door creaks, bulb shatter, lion roar,
+     * switch clicks, lock buzzer, and heartbeat without external sound files.
+     * =========================================================================
+     */
+    class HorrorAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.initialized = false;
+        this.masterGain = null;
+        this.droneOsc1 = null;
+        this.droneOsc2 = null;
+        this.droneGain = null;
+      }
+
+      init() {
+        if (this.initialized) {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          return;
+        }
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = this.enabled ? 0.55 : 0.0;
+          this.masterGain.connect(this.ctx.destination);
+
+          // Low unsettling dark ambient drone
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 140;
+
+          this.droneGain = this.ctx.createGain();
+          this.droneGain.gain.value = 0.14;
+
+          this.droneOsc1 = this.ctx.createOscillator();
+          this.droneOsc1.type = 'sawtooth';
+          this.droneOsc1.frequency.value = 46.25; // Low F#1
+
+          this.droneOsc2 = this.ctx.createOscillator();
+          this.droneOsc2.type = 'triangle';
+          this.droneOsc2.frequency.value = 48.8; // Slight detune beat
+
+          this.droneOsc1.connect(filter);
+          this.droneOsc2.connect(filter);
+          filter.connect(this.droneGain);
+          this.droneGain.connect(this.masterGain);
+
+          this.droneOsc1.start();
+          this.droneOsc2.start();
+          this.initialized = true;
+        } catch (err) {
+          console.warn('Web Audio not available:', err);
+        }
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        if (this.masterGain && this.ctx) {
+          this.masterGain.gain.setTargetAtTime(this.enabled ? 0.55 : 0.0, this.ctx.currentTime, 0.05);
+        }
+        return this.enabled;
+      }
+
+      playFootstep() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        const baseFreq = 72 + Math.random() * 18;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.09);
+
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      }
+
+      playDoorCreak() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.linearRampToValueAtTime(165, now + 0.14);
+        osc.frequency.linearRampToValueAtTime(92, now + 0.34);
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 320;
+        filter.Q.value = 4;
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.16, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.38);
+      }
+
+      playBulbBreak() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        // Pop + high glass shimmer noise
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.28);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.06));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 2400;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+        noise.connect(hp);
+        hp.connect(gain);
+        gain.connect(this.masterGain);
+        noise.start(now);
+      }
+
+      playSwitchClick() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(620, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.04);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.05);
+      }
+
+      playLionGrowl() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(88, now);
+        osc.frequency.linearRampToValueAtTime(58, now + 0.65);
+
+        lfo.type = 'sine';
+        lfo.frequency.value = 22;
+        lfoGain.gain.value = 18;
+
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+
+        filter.type = 'lowpass';
+        filter.frequency.value = 290;
+
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc.start(now);
+        lfo.start(now);
+        osc.stop(now + 0.72);
+        lfo.stop(now + 0.72);
+      }
+
+      playHeartbeat() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [0, 0.16].forEach((offset, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(idx === 0 ? 64 : 54, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(28, now + offset + 0.12);
+
+          gain.gain.setValueAtTime(idx === 0 ? 0.24 : 0.16, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.14);
+        });
+      }
+
+      playSuccess() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [293.66, 369.99, 440, 587.33].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.1);
+          gain.gain.setValueAtTime(0.14, now + i * 0.1);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.45);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(now + i * 0.1);
+          osc.stop(now + i * 0.1 + 0.46);
+        });
+      }
+    }
+
+    const audio = new HorrorAudioEngine();
+
+    /**
+     * =========================================================================
+     * GAME STATE (Faithful translation of Python logic + 3D spatial state)
+     * =========================================================================
+     */
+    const CODE_SOLUTION = '4686';
+
+    const state = {
+      inGame: false,
+      currentView: 'hub', // 'hub' or 'room'
+      currentRoom: null, // 0..13 when inside a room
+      roomsVisited: [], // equivalent to `rooms` list in Python
+      items: [], // equivalent to `items` list in Python
+      switches_value: '0000000',
+      chances: 3,
+      lion_eat: false,
+      win: false,
+      // Sub-flags for exact Python room progression
+      room0LightOn: false,
+      room0BulbBroken: false,
+      room6LionMoved: false,
+      room13WoodBroken: false,
+      modalOpen: false
+    };
+
+    function hasItem(name) {
+      return state.items.includes(name);
+    }
+
+    function addItem(name, roomNum) {
+      if (!state.items.includes(name)) {
+        state.items.push(name);
+      }
+      if (roomNum !== undefined && roomNum !== null && !state.roomsVisited.includes(String(roomNum))) {
+        state.roomsVisited.push(String(roomNum));
+      }
+      updateHUD();
+    }
+
+    function recordVisit(roomNum) {
+      const s = String(roomNum);
+      if (!state.roomsVisited.includes(s)) {
+        state.roomsVisited.push(s);
+      }
+      updateHUD();
+    }
+
+    /**
+     * =========================================================================
+     * PROCEDURAL CANVAS TEXTURE GENERATORS (Creepy paintings, clues, signs)
+     * =========================================================================
+     */
+    function createDoorLabelTexture(doorNum) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#141214';
+      ctx.fillRect(0, 0, 256, 128);
+
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, 244, 116);
+
+      // Subtle rust/scratches
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        ctx.beginPath();
+        ctx.moveTo(Math.random() * 256, Math.random() * 128);
+        ctx.lineTo(Math.random() * 256, Math.random() * 128);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 64px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(doorNum), 128, 66);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      return tex;
+    }
+
+    function createWallSignTexture(lines, opts = {}) {
+      const canvas = document.createElement('canvas');
+      canvas.width = opts.width || 640;
+      canvas.height = opts.height || 360;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = opts.bg || '#111013';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = opts.border || 'rgba(185, 28, 28, 0.55)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+
+      // Grime specks
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.25)';
+        ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 3, 3);
+      }
+
+      ctx.fillStyle = opts.color || '#f3f4f6';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const fontSize = opts.fontSize || 42;
+      ctx.font = `${opts.bold ? 'bold ' : ''}${fontSize}px ${opts.mono ? '"JetBrains Mono", monospace' : '"Inter", sans-serif'}`;
+
+      const lineHeight = fontSize * 1.35;
+      const startY = canvas.height / 2 - ((lines.length - 1) * lineHeight) / 2;
+
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, canvas.width / 2, startY + idx * lineHeight);
+      });
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createPaintingRoom1Texture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 768;
+      canvas.height = 420;
+      const ctx = canvas.getContext('2d');
+
+      // Disturbing aged canvas background
+      const grad = ctx.createLinearGradient(0, 0, 768, 420);
+      grad.addColorStop(0, '#1c1412');
+      grad.addColorStop(0.5, '#121014');
+      grad.addColorStop(1, '#1a1218');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 768, 420);
+
+      // Divider line
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(384, 30);
+      ctx.lineTo(384, 390);
+      ctx.stroke();
+
+      // LEFT SIDE: Lion on a chair changing a broken light bulb
+      // Chair
+      ctx.strokeStyle = '#a16207';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(130, 250, 90, 12);
+      ctx.beginPath();
+      ctx.moveTo(138, 262); ctx.lineTo(135, 355);
+      ctx.moveTo(212, 262); ctx.lineTo(215, 355);
+      ctx.moveTo(138, 250); ctx.lineTo(138, 195);
+      ctx.stroke();
+
+      // Lion body & mane
+      ctx.fillStyle = '#ca8a04';
+      ctx.beginPath();
+      ctx.ellipse(175, 215, 32, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Mane
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.arc(175, 175, 34, 0, Math.PI * 2);
+      ctx.fill();
+      // Lion face
+      ctx.fillStyle = '#eab308';
+      ctx.beginPath();
+      ctx.arc(175, 176, 22, 0, Math.PI * 2);
+      ctx.fill();
+      // Eyes
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(166, 170, 5, 5);
+      ctx.fillRect(180, 170, 5, 5);
+
+      // Hanging cord & broken bulb above lion
+      ctx.strokeStyle = '#9ca3af';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(195, 20); ctx.lineTo(195, 105);
+      ctx.stroke();
+      ctx.strokeStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(195, 118, 13, 0.4, Math.PI * 1.75);
+      ctx.stroke();
+
+      ctx.fillStyle = '#d4d4d8';
+      ctx.font = '18px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Lion on chair & broken bulb', 192, 388);
+
+      // RIGHT SIDE: Clown in front of a board solving complex equation
+      // Board
+      ctx.fillStyle = '#091a14';
+      ctx.fillRect(520, 95, 185, 145);
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(520, 95, 185, 145);
+
+      ctx.fillStyle = '#86efac';
+      ctx.font = 'bold 16px "JetBrains Mono", monospace';
+      ctx.fillText('∫(x²+y)dx = ?', 612, 135);
+      ctx.fillText('Σ 2ⁿ = 1010011?', 612, 170);
+      ctx.fillText('x = 10111-10001', 612, 205);
+
+      // Clown silhouette with red nose & white collar
+      ctx.fillStyle = '#e5e7eb';
+      ctx.beginPath();
+      ctx.ellipse(475, 285, 24, 52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(475, 215, 22, 0, Math.PI * 2);
+      ctx.fill();
+      // Clown hair tufts
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(452, 212, 10, 0, Math.PI * 2);
+      ctx.arc(498, 212, 10, 0, Math.PI * 2);
+      ctx.fill();
+      // Red nose
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(475, 218, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#d4d4d8';
+      ctx.font = '18px "Inter", sans-serif';
+      ctx.fillText('Clown solving complex equation', 576, 388);
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createPaintingRoom8Texture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 768;
+      canvas.height = 420;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#140b0b';
+      ctx.fillRect(0, 0, 768, 420);
+
+      // Burning building
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(140, 95, 230, 275);
+      ctx.strokeStyle = '#52525b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(140, 95, 230, 275);
+
+      // Flames on building
+      ctx.fillStyle = '#ea580c';
+      for (let i = 0; i < 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(145 + i * 28, 125);
+        ctx.lineTo(159 + i * 28, 65 + (i % 3) * 14);
+        ctx.lineTo(173 + i * 28, 125);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Window with "?"
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(275, 165, 68, 82);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(275, 165, 68, 82);
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 52px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', 309, 208);
+
+      // Ladder going up to the window
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(245, 370); ctx.lineTo(290, 220);
+      ctx.moveTo(275, 370); ctx.lineTo(320, 220);
+      ctx.stroke();
+      for (let r = 0; r < 7; r++) {
+        const t = (r + 1) / 8;
+        const x1 = 245 + (290 - 245) * t;
+        const y1 = 370 + (220 - 370) * t;
+        const x2 = 275 + (320 - 275) * t;
+        const y2 = 370 + (220 - 370) * t;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+
+      // Two clowns climbing ladder; one holding a cat
+      // Clown 1
+      ctx.fillStyle = '#f3f4f6';
+      ctx.beginPath();
+      ctx.arc(255, 315, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(255, 316, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clown 2 holding cat
+      ctx.fillStyle = '#f3f4f6';
+      ctx.beginPath();
+      ctx.arc(282, 265, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(282, 266, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Small cat in clown's hand
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(308, 255, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(304, 252, 3, 3);
+      ctx.fillRect(310, 252, 3, 3);
+
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = '20px "Inter", sans-serif';
+      ctx.fillText('Burning building • Two clowns on ladder • Cat in hand', 480, 392);
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function updateCatVideoCanvas(canvas, timeSec) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#121318';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Projector border
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+      // Kitchen counter & bowl with number 2
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(60, 240, 520, 95);
+
+      // Bowl with "2"
+      ctx.fillStyle = '#e5e7eb';
+      ctx.beginPath();
+      ctx.arc(430, 225, 34, 0, Math.PI);
+      ctx.fill();
+
+      ctx.fillStyle = '#b91c1c';
+      ctx.font = 'bold 26px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('2', 430, 248);
+
+      // Cat running into kitchen toward bowl
+      const progress = (Math.sin(timeSec * 2.2) + 1) * 0.5; // 0..1
+      const catX = 120 + progress * 245;
+      const hopY = Math.abs(Math.sin(timeSec * 8)) * 10;
+
+      // Cat body
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.ellipse(catX, 212 - hopY, 24, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cat head
+      ctx.beginPath();
+      ctx.arc(catX + 22, 198 - hopY, 13, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ears
+      ctx.beginPath();
+      ctx.moveTo(catX + 14, 188 - hopY);
+      ctx.lineTo(catX + 18, 174 - hopY);
+      ctx.lineTo(catX + 23, 187 - hopY);
+      ctx.fill();
+
+      // Tail
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(catX - 22, 208 - hopY);
+      ctx.quadraticCurveTo(catX - 38, 185 - hopY + Math.sin(timeSec * 10) * 8, catX - 42, 195 - hopY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '18px "Inter", sans-serif';
+      ctx.fillText('PROJECTION: Cat running to kitchen bowl marked [ 2 ]', canvas.width / 2, 46);
+    }
+
+    /**
+     * =========================================================================
+     * THREE.JS 3D SCENE SETUP (Central Hub + 14 Rooms)
+     * =========================================================================
+     */
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060608);
+    scene.fog = new THREE.FogExp2(0x060608, 0.048);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 80);
+    camera.position.set(0, 1.65, 0);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0x2d2a32, 0.75);
+    scene.add(ambientLight);
+
+    const playerLight = new THREE.PointLight(0xffe4c4, 1.15, 11, 1.6);
+    playerLight.position.copy(camera.position);
+    scene.add(playerLight);
+
+    const hubCeilingLight = new THREE.PointLight(0xffb4a2, 1.4, 24, 1.4);
+    hubCeilingLight.position.set(0, 4.3, 0);
+    scene.add(hubCeilingLight);
+
+    // Groups for Hub and Room interiors
+    const hubGroup = new THREE.Group();
+    const roomGroup = new THREE.Group();
+    scene.add(hubGroup);
+    scene.add(roomGroup);
+    roomGroup.visible = false;
+
+    // Shared materials
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1c21,
+      roughness: 0.88,
+      metalness: 0.08
+    });
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x141317,
+      roughness: 0.78,
+      metalness: 0.15
+    });
+    const ceilingMat = new THREE.MeshStandardMaterial({
+      color: 0x0e0d10,
+      roughness: 0.95
+    });
+    const doorFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x2c1616,
+      roughness: 0.65,
+      metalness: 0.25
+    });
+    const doorPanelMat = new THREE.MeshStandardMaterial({
+      color: 0x3b231d,
+      roughness: 0.6,
+      metalness: 0.2
+    });
+
+    // Interactive objects registry for raycasting
+    const interactables = [];
+    const colliders = [];
+
+    function registerInteractable(object3D, data) {
+      object3D.traverse((child) => {
+        child.userData.interactData = data;
+      });
+      object3D.userData.interactData = data;
+      interactables.push(object3D);
+    }
+
+    /**
+     * Build Central Hub Room with 14 Doors (0..13) arranged cleanly around perimeter walls
+     * Hub dimensions: 22m wide (X: -11..11) x 22m deep (Z: -11..11)
+     */
+    const HUB_HALF = 10.6;
+
+    function buildHub() {
+      // Floor & Ceiling
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      hubGroup.add(floor);
+
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), ceilingMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.y = 4.6;
+      hubGroup.add(ceiling);
+
+      // 4 Perimeter Walls
+      const wallGeoNS = new THREE.BoxGeometry(23, 4.8, 0.4);
+      const wallGeoEW = new THREE.BoxGeometry(0.4, 4.8, 23);
+
+      const northWall = new THREE.Mesh(wallGeoNS, wallMat);
+      northWall.position.set(0, 2.4, -11.5);
+      hubGroup.add(northWall);
+
+      const southWall = new THREE.Mesh(wallGeoNS, wallMat);
+      southWall.position.set(0, 2.4, 11.5);
+      hubGroup.add(southWall);
+
+      const westWall = new THREE.Mesh(wallGeoEW, wallMat);
+      westWall.position.set(-11.5, 2.4, 0);
+      hubGroup.add(westWall);
+
+      const eastWall = new THREE.Mesh(wallGeoEW, wallMat);
+      eastWall.position.set(11.5, 2.4, 0);
+      hubGroup.add(eastWall);
+
+      // Central creepy pillar / obelisk reminder
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.72, 4.6, 8),
+        new THREE.MeshStandardMaterial({ color: 0x181518, roughness: 0.9 })
+      );
+      pillar.position.set(0, 2.3, 0);
+      hubGroup.add(pillar);
+      colliders.push({ x: 0, z: 0, r: 0.95 });
+
+      // Place 14 doors (0..13) along the 4 walls:
+      // North wall: doors 0, 1, 2, 3
+      // East wall: doors 4, 5, 6
+      // South wall: doors 7, 8, 9, 10
+      // West wall: doors 11, 12, 13
+      const doorPlacements = [
+        // North (facing +Z into room)
+        { id: 0, x: -6.6, z: -11.2, rotY: 0 },
+        { id: 1, x: -2.2, z: -11.2, rotY: 0 },
+        { id: 2, x: 2.2, z: -11.2, rotY: 0 },
+        { id: 3, x: 6.6, z: -11.2, rotY: 0 },
+        // East (facing -X into room)
+        { id: 4, x: 11.2, z: -5.4, rotY: -Math.PI / 2 },
+        { id: 5, x: 11.2, z: 0, rotY: -Math.PI / 2 },
+        { id: 6, x: 11.2, z: 5.4, rotY: -Math.PI / 2 },
+        // South (facing -Z into room)
+        { id: 7, x: 6.6, z: 11.2, rotY: Math.PI },
+        { id: 8, x: 2.2, z: 11.2, rotY: Math.PI },
+        { id: 9, x: -2.2, z: 11.2, rotY: Math.PI },
+        { id: 10, x: -6.6, z: 11.2, rotY: Math.PI },
+        // West (facing +X into room)
+        { id: 11, x: -11.2, z: 5.4, rotY: Math.PI / 2 },
+        { id: 12, x: -11.2, z: 0, rotY: Math.PI / 2 },
+        { id: 13, x: -11.2, z: -5.4, rotY: Math.PI / 2 }
+      ];
+
+      doorPlacements.forEach((d) => {
+        const doorObj = new THREE.Group();
+        doorObj.position.set(d.x, 0, d.z);
+        doorObj.rotation.y = d.rotY;
+
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.75, 0.25), doorFrameMat);
+        frame.position.y = 1.375;
+        doorObj.add(frame);
+
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.5, 0.16), doorPanelMat);
+        panel.position.set(0, 1.25, 0.1);
+        doorObj.add(panel);
+
+        // Brass doorknob
+        const knob = new THREE.Mesh(
+          new THREE.SphereGeometry(0.07, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.7, roughness: 0.3 })
+        );
+        knob.position.set(0.5, 1.05, 0.22);
+        doorObj.add(knob);
+
+        // Number sign above door
+        const signTex = createDoorLabelTexture(d.id);
+        const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.48), signMat);
+        sign.position.set(0, 3.05, 0.16);
+        doorObj.add(sign);
+
+        hubGroup.add(doorObj);
+        registerInteractable(doorObj, {
+          type: 'door',
+          doorId: d.id,
+          label: `Open Door ${d.id}`
+        });
+      });
+    }
+
+    buildHub();
+
+    /**
+     * =========================================================================
+     * INDIVIDUAL ROOM 3D BUILDERS (Rooms 0 through 13)
+     * Each room has a "Return to Hub" door behind the player at z = +5.2
+     * =========================================================================
+     */
+    let room0BulbMesh = null;
+    let room0ShardsGroup = null;
+    let room0Light = null;
+    let room4DigitTextMesh = null;
+    let room6LionGroup = null;
+    let room13WoodMesh = null;
+    let room13BoxMesh = null;
+    let room12SwitchMeshes = [];
+    let catVideoCanvas = null;
+    let catVideoTexture = null;
+
+    function addReturnDoorToRoom() {
+      const exitDoor = new THREE.Group();
+      exitDoor.position.set(0, 0, 5.2);
+      exitDoor.rotation.y = Math.PI; // Faces -Z (toward player when looking back or placed as return portal)
+
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.6, 0.2), doorFrameMat);
+      frame.position.y = 1.3;
+      exitDoor.add(frame);
+
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.36, 2.38, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5 })
+      );
+      panel.position.set(0, 1.19, 0.08);
+      exitDoor.add(panel);
+
+      const signTex = createWallSignTexture(['EXIT TO HUB'], {
+        width: 320,
+        height: 128,
+        fontSize: 34,
+        bg: '#111827',
+        border: '#4b5563',
+        color: '#e5e7eb'
+      });
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.44), new THREE.MeshBasicMaterial({ map: signTex }));
+      sign.position.set(0, 2.85, 0.14);
+      exitDoor.add(sign);
+
+      roomGroup.add(exitDoor);
+      registerInteractable(exitDoor, {
+        type: 'return_hub',
+        label: 'Return to Central Hub'
+      });
+    }
+
+    function buildRoomInterior(roomId) {
+      // Clear previous room meshes & room interactables
+      while (roomGroup.children.length > 0) {
+        roomGroup.remove(roomGroup.children[0]);
+      }
+      for (let i = interactables.length - 1; i >= 0; i--) {
+        const d = interactables[i].userData.interactData;
+        if (d && d.type !== 'door') {
+          interactables.splice(i, 1);
+        }
+      }
+
+      room0BulbMesh = null;
+      room0ShardsGroup = null;
+      room0Light = null;
+      room4DigitTextMesh = null;
+      room6LionGroup = null;
+      room13WoodMesh = null;
+      room13BoxMesh = null;
+      room12SwitchMeshes = [];
+      catVideoCanvas = null;
+      catVideoTexture = null;
+
+      // Room box (10.6m x 10.6m)
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      roomGroup.add(floor);
+
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), ceilingMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.y = 4.2;
+      roomGroup.add(ceiling);
+
+      const wNS = new THREE.BoxGeometry(11.4, 4.4, 0.3);
+      const wEW = new THREE.BoxGeometry(0.3, 4.4, 11.4);
+
+      const nW = new THREE.Mesh(wNS, wallMat);
+      nW.position.set(0, 2.2, -5.5);
+      roomGroup.add(nW);
+
+      const sW = new THREE.Mesh(wNS, wallMat);
+      sW.position.set(0, 2.2, 5.5);
+      roomGroup.add(sW);
+
+      const eW = new THREE.Mesh(wEW, wallMat);
+      eW.position.set(5.5, 2.2, 0);
+      roomGroup.add(eW);
+
+      const westW = new THREE.Mesh(wEW, wallMat);
+      westW.position.set(-5.5, 2.2, 0);
+      roomGroup.add(westW);
+
+      const rLight = new THREE.PointLight(0xffedd5, 0.9, 14, 1.5);
+      rLight.position.set(0, 3.6, 0);
+      roomGroup.add(rLight);
+
+      addReturnDoorToRoom();
+
+      // Room-specific 3D props
+      if (roomId === 0) {
+        rLight.intensity = state.room0LightOn && !state.room0BulbBroken ? 1.3 : 0.12;
+        room0Light = rLight;
+
+        // Cord
+        const cord = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6),
+          new THREE.MeshBasicMaterial({ color: 0x3f3f46 })
+        );
+        cord.position.set(0, 3.45, -1.8);
+        roomGroup.add(cord);
+
+        if (!state.room0BulbBroken) {
+          const bulbGroup = new THREE.Group();
+          bulbGroup.position.set(0, 2.65, -1.8);
+          const glass = new THREE.Mesh(
+            new THREE.SphereGeometry(0.2, 16, 16),
+            new THREE.MeshStandardMaterial({
+              color: 0xfef08a,
+              emissive: 0xf59e0b,
+              emissiveIntensity: 0.75,
+              roughness: 0.2
+            })
+          );
+          const innerObj = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.07, 0),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.2 })
+          );
+          bulbGroup.add(glass, innerObj);
+          roomGroup.add(bulbGroup);
+          room0BulbMesh = bulbGroup;
+
+          registerInteractable(bulbGroup, {
+            type: 'room0_bulb',
+            label: state.room0LightOn ? 'Unscrew & Break Hanging Bulb' : 'Turn On Light & Inspect Bulb'
+          });
+        }
+
+        // Glass shards on floor if broken
+        room0ShardsGroup = new THREE.Group();
+        room0ShardsGroup.position.set(0, 0.03, -1.8);
+        room0ShardsGroup.visible = state.room0BulbBroken;
+        for (let i = 0; i < 14; i++) {
+          const shard = new THREE.Mesh(
+            new THREE.ConeGeometry(0.05, 0.14, 3),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.4 })
+          );
+          shard.rotation.set(Math.PI / 2, Math.random() * Math.PI, Math.random() * Math.PI);
+          shard.position.set((Math.random() - 0.5) * 1.1, 0.02, (Math.random() - 0.5) * 1.1);
+          room0ShardsGroup.add(shard);
+        }
+        roomGroup.add(room0ShardsGroup);
+      } else if (roomId === 1) {
+        const tex = createPaintingRoom1Texture();
+        const painting = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.6, 2.55),
+          new THREE.MeshBasicMaterial({ map: tex })
+        );
+        painting.position.set(0, 2.1, -5.28);
+        roomGroup.add(painting);
+        registerInteractable(painting, { type: 'inspect_room', label: 'Examine Creepy Painting' });
+      } else if (roomId === 2) {
+        const tex = createWallSignTexture(['1010011'], {
+          mono: true,
+          bold: true,
+          fontSize: 84,
+          color: '#fca5a5',
+          bg: '#130c0e'
+        });
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.3), new THREE.MeshBasicMaterial({ map: tex }));
+        sign.position.set(0, 2.1, -5.28);
+        roomGroup.add(sign);
+        registerInteractable(sign, { type: 'inspect_room', label: 'Inspect Wall Numbers (1010011)' });
+      } else if (roomId === 3) {
+        catVideoCanvas = document.createElement('canvas');
+        catVideoCanvas.width = 640;
+        catVideoCanvas.height = 360;
+        updateCatVideoCanvas(catVideoCanvas, 0);
+        catVideoTexture = new THREE.CanvasTexture(catVideoCanvas);
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.4, 2.48),
+          new THREE.MeshBasicMaterial({ map: catVideoTexture })
+        );
+        screen.position.set(0, 2.1, -5.28);
+        roomGroup.add(screen);
+        registerInteractable(screen, { type: 'inspect_room', label: 'Watch Projected Cat Video' });
+      } else if (roomId === 4) {
+        const boardTex = createWallSignTexture(
+          state.switches_value === '1010011'
+            ? ['6', 'ILLUMINATED BY SWITCHES']
+            : ['[ EMPTY BOARD ]', '7 Bulbs Above • No Switches Here'],
+          {
+            fontSize: state.switches_value === '1010011' ? 92 : 34,
+            bold: true,
+            color: state.switches_value === '1010011' ? '#fde047' : '#9ca3af'
+          }
+        );
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.2), new THREE.MeshBasicMaterial({ map: boardTex }));
+        board.position.set(0, 1.85, -5.28);
+        roomGroup.add(board);
+        room4DigitTextMesh = board;
+
+        // 7 light bulbs above the board
+        for (let i = 0; i < 7; i++) {
+          const isOn = state.switches_value[i] === '1';
+          const bulb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14, 12, 12),
+            new THREE.MeshStandardMaterial({
+              color: isOn ? 0xfef08a : 0x52525b,
+              emissive: isOn ? 0xf59e0b : 0x000000,
+              emissiveIntensity: isOn ? 0.9 : 0
+            })
+          );
+          bulb.position.set(-1.5 + i * 0.5, 3.25, -5.15);
+          roomGroup.add(bulb);
+        }
+
+        registerInteractable(board, { type: 'inspect_room', label: 'Examine Board & 7 Light Bulbs' });
+      } else if (roomId === 5) {
+        const tex = createWallSignTexture(['x = 10111 - 10001', 'How could x be a one digit number?'], {
+          mono: true,
+          fontSize: 34,
+          color: '#93c5fd',
+          bg: '#0a141c'
+        });
+        const eqBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.4), new THREE.MeshBasicMaterial({ map: tex }));
+        eqBoard.position.set(0, 2.1, -5.28);
+        roomGroup.add(eqBoard);
+        registerInteractable(eqBoard, { type: 'inspect_room', label: 'Read Equation on Wall' });
+      } else if (roomId === 6) {
+        // Wall behind lion showing digit 4 when lion is moved
+        const wallDigitTex = createWallSignTexture(
+          state.room6LionMoved ? ['4'] : ['???'],
+          {
+            fontSize: 96,
+            bold: true,
+            color: state.room6LionMoved ? '#fca5a5' : '#52525b'
+          }
+        );
+        const wallSign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.8), new THREE.MeshBasicMaterial({ map: wallDigitTex }));
+        wallSign.position.set(0, 1.8, -5.28);
+        roomGroup.add(wallSign);
+
+        // 3D Lion prop
+        const lion = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 0.75, 2.0),
+          new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.8 })
+        );
+        body.position.y = 0.55;
+        const mane = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.62, 0),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+        );
+        mane.position.set(0, 0.82, 0.95);
+        const head = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.58, 0.65),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.75 })
+        );
+        head.position.set(0, 0.82, 1.25);
+
+        lion.add(body, mane, head);
+        if (state.room6LionMoved) {
+          lion.position.set(3.4, 0, -2.5);
+          lion.rotation.y = -0.8;
+        } else {
+          lion.position.set(0, 0, -3.3);
+        }
+        roomGroup.add(lion);
+        room6LionGroup = lion;
+
+        registerInteractable(lion, { type: 'room6_lion', label: 'Approach / Push the Lion' });
+        registerInteractable(wallSign, { type: 'room6_lion', label: 'Inspect Wall Behind Lion' });
+      } else if (roomId === 7) {
+        if (!hasItem('axe on the floor')) {
+          const axeGroup = new THREE.Group();
+          axeGroup.position.set(0, 0.12, -2.6);
+          axeGroup.rotation.z = Math.PI / 2;
+          const handle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.04, 0.04, 1.3, 8),
+            new THREE.MeshStandardMaterial({ color: 0x78350f })
+          );
+          const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.32, 0.42, 0.06),
+            new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.85, roughness: 0.25 })
+          );
+          blade.position.y = 0.55;
+          axeGroup.add(handle, blade);
+          roomGroup.add(axeGroup);
+          registerInteractable(axeGroup, { type: 'room7_axe', label: 'Pick Up Axe on Floor' });
+        } else {
+          const emptySign = new THREE.Mesh(
+            new THREE.PlaneGeometry(3.2, 1.4),
+            new THREE.MeshBasicMaterial({
+              map: createWallSignTexture(['EMPTY ROOM NOW'], { fontSize: 36, color: '#9ca3af' })
+            })
+          );
+          emptySign.position.set(0, 2.0, -5.28);
+          roomGroup.add(emptySign);
+        }
+      } else if (roomId === 8) {
+        const tex = createPaintingRoom8Texture();
+        const painting = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.55), new THREE.MeshBasicMaterial({ map: tex }));
+        painting.position.set(0, 2.1, -5.28);
+        roomGroup.add(painting);
+        registerInteractable(painting, { type: 'inspect_room', label: 'Inspect Burning Building Painting' });
+      } else if (roomId === 9) {
+        const paper = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 0.03, 1.0),
+          new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.9 })
+        );
+        paper.position.set(0, 0.04, -2.5);
+        roomGroup.add(paper);
+
+        const noteWall = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.8, 1.8),
+          new THREE.MeshBasicMaterial({
+            map: createWallSignTexture(['binary to decimal'], {
+              mono: true,
+              fontSize: 44,
+              color: '#fde68a'
+            })
+          })
+        );
+        noteWall.position.set(0, 2.1, -5.28);
+        roomGroup.add(noteWall);
+        registerInteractable(paper, { type: 'inspect_room', label: 'Read Paper: "binary to decimal"' });
+        registerInteractable(noteWall, { type: 'inspect_room', label: 'Inspect Clue' });
+      } else if (roomId === 10) {
+        // Escape door with 4-digit lock
+        const escapeDoor = new THREE.Group();
+        escapeDoor.position.set(0, 0, -4.6);
+
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(2.1, 3.1, 0.35),
+          new THREE.MeshStandardMaterial({ color: 0x713f12, metalness: 0.5, roughness: 0.35 })
+        );
+        frame.position.y = 1.55;
+
+        const doorLeaf = new THREE.Mesh(
+          new THREE.BoxGeometry(1.65, 2.8, 0.2),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.3 })
+        );
+        doorLeaf.position.set(0, 1.4, 0.06);
+
+        const keypad = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.6, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x450a0a })
+        );
+        keypad.position.set(0.62, 1.35, 0.22);
+
+        const banner = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.8, 1.2),
+          new THREE.MeshBasicMaterial({
+            map: createWallSignTexture(['FREE WORLD LOCK [ 4 DIGITS ]', '3 GUESSES ONLY'], {
+              fontSize: 30,
+              color: '#fca5a5'
+            })
+          })
+        );
+        banner.position.set(0, 3.45, -0.4);
+
+        escapeDoor.add(frame, doorLeaf, keypad, banner);
+        roomGroup.add(escapeDoor);
+        registerInteractable(escapeDoor, { type: 'room10_lock', label: 'Attempt 4-Digit Escape Lock' });
+      } else if (roomId === 11) {
+        // Clown standing in middle holding 3 balloons
+        const clown = new THREE.Group();
+        clown.position.set(0, 0, -2.8);
+
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.42, 1.35, 12),
+          new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.7 })
+        );
+        body.position.y = 0.75;
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 14, 14),
+          new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.6 })
+        );
+        head.position.y = 1.65;
+
+        const nose = new THREE.Mesh(
+          new THREE.SphereGeometry(0.065, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 })
+        );
+        nose.position.set(0, 1.65, 0.28);
+
+        clown.add(body, head, nose);
+
+        const balloonColors = [0xef4444, 0x3b82f6, 0xeab308];
+        balloonColors.forEach((col, idx) => {
+          const bx = -0.35 + idx * 0.35;
+          const by = 2.45 + (idx % 2) * 0.18;
+          const balloon = new THREE.Mesh(
+            new THREE.SphereGeometry(0.2, 12, 12),
+            new THREE.MeshStandardMaterial({ color: col, roughness: 0.25 })
+          );
+          balloon.scale.y = 1.25;
+          balloon.position.set(bx, by, 0.25);
+
+          const string = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.008, 0.008, 0.9, 5),
+            new THREE.MeshBasicMaterial({ color: 0xd4d4d8 })
+          );
+          string.position.set(bx, by - 0.55, 0.25);
+
+          clown.add(balloon, string);
+        });
+
+        roomGroup.add(clown);
+        registerInteractable(clown, { type: 'inspect_room', label: 'Inspect Clown with Three Balloons' });
+      } else if (roomId === 12) {
+        // 7 switches on wall, no lamps in the room
+        rLight.intensity = 0.35;
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(4.4, 1.4, 0.16),
+          new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.7 })
+        );
+        panel.position.set(0, 2.0, -5.25);
+        roomGroup.add(panel);
+
+        room12SwitchMeshes = [];
+        for (let i = 0; i < 7; i++) {
+          const isOn = state.switches_value[i] === '1';
+          const sw = new THREE.Mesh(
+            new THREE.BoxGeometry(0.26, 0.42, 0.22),
+            new THREE.MeshStandardMaterial({
+              color: isOn ? 0x22c55e : 0x71717a,
+              emissive: isOn ? 0x15803d : 0x000000,
+              emissiveIntensity: isOn ? 0.6 : 0
+            })
+          );
+          sw.position.set(-1.65 + i * 0.55, 2.0 + (isOn ? 0.08 : -0.08), -5.12);
+          roomGroup.add(sw);
+          room12SwitchMeshes.push(sw);
+
+          registerInteractable(sw, {
+            type: 'room12_switch',
+            index: i,
+            label: `Toggle Switch ${i + 1} or Type 7-Bit Code`
+          });
+        }
+
+        registerInteractable(panel, {
+          type: 'room12_input',
+          label: 'Configure All 7 Switches (e.g. 0000000)'
+        });
+      } else if (roomId === 13) {
+        // Damaged wooden board on the wall with a hole
+        const boardGroup = new THREE.Group();
+        boardGroup.position.set(0, 1.85, -5.22);
+
+        const holeBack = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 1.1, 0.12),
+          new THREE.MeshBasicMaterial({ color: 0x050505 })
+        );
+        holeBack.position.z = -0.05;
+        boardGroup.add(holeBack);
+
+        if (!state.room13WoodBroken) {
+          const wood = new THREE.Mesh(
+            new THREE.BoxGeometry(2.2, 1.8, 0.16),
+            new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 })
+          );
+          boardGroup.add(wood);
+          room13WoodMesh = wood;
+        } else if (!hasItem('raw meat')) {
+          const box = new THREE.Mesh(
+            new THREE.BoxGeometry(0.75, 0.55, 0.55),
+            new THREE.MeshStandardMaterial({ color: 0x92400e, metalness: 0.35, roughness: 0.6 })
+          );
+          box.position.set(0, -0.15, 0.25);
+          boardGroup.add(box);
+          room13BoxMesh = box;
+        }
+
+        roomGroup.add(boardGroup);
+        registerInteractable(boardGroup, {
+          type: 'room13_board',
+          label: !state.room13WoodBroken
+            ? 'Inspect / Break Damaged Wooden Board'
+            : hasItem('raw meat')
+            ? 'Inspect Emptied Cavity'
+            : 'Open Locked Box Inside Hole'
+        });
+      }
+    }
+
+    /**
+     * =========================================================================
+     * ENTERING DOORS & ROOM GAMEPLAY LOGIC (Matches Python Code Rules)
+     * =========================================================================
+     */
+    function enterDoor(doorId) {
+      if (!state.inGame) return;
+      audio.playDoorCreak();
+
+      state.currentView = 'room';
+      state.currentRoom = doorId;
+      recordVisit(doorId);
+
+      // Reset camera inside room looking toward -Z (the puzzle/wall)
+      camera.position.set(0, 1.65, 2.8);
+      yaw = 0;
+      pitch = 0;
+
+      hubGroup.visible = false;
+      roomGroup.visible = true;
+      buildRoomInterior(doorId);
+      updateHUD();
+
+      // Trigger immediate Python-faithful room narrative & logic
+      runRoomLogic(doorId, false);
+    }
+
+    function returnToHub() {
+      if (!state.inGame) return;
+      audio.playDoorCreak();
+
+      state.currentView = 'hub';
+      state.currentRoom = null;
+      roomGroup.visible = false;
+      hubGroup.visible = true;
+
+      camera.position.set(0, 1.65, 5.5);
+      yaw = 0;
+      pitch = 0;
+      updateHUD();
+      showToast('Returned to the Central Hub. Choose any door from 0 to 13.');
+    }
+
+    function runRoomLogic(roomId, isDirectInteract) {
+      if (roomId === 0) {
+        if (!hasItem('key')) {
+          if (!state.room0LightOn) {
+            state.room0LightOn = true;
+            if (room0Light) room0Light.intensity = 1.25;
+            showChoiceModal({
+              title: 'Door 0 — The Hanging Bulb',
+              desc:
+                'You find a dark room here. Going around the wall you are looking for a switch... ' +
+                'Finally you can turn on the light and realize that the room is empty. Only one light bulb is ' +
+                'hanging in the middle of the room. There seem to be something in the bulb.\n\n' +
+                'Do you unscrew the bulb and break it?',
+              buttons: [
+                {
+                  label: 'Unscrew & Break the Bulb',
+                  danger: true,
+                  onClick: () => {
+                    audio.playBulbBreak();
+                    state.room0BulbBroken = true;
+                    state.room0LightOn = false;
+                    if (room0Light) room0Light.intensity = 0.08;
+                    if (room0BulbMesh) room0BulbMesh.visible = false;
+                    if (room0ShardsGroup) room0ShardsGroup.visible = true;
+
+                    addItem('key', 0);
+                    let extraMsg = '';
+                    if (hasItem('locked box') && !hasItem('raw meat')) {
+                      addItem('raw meat', 0);
+                      extraMsg = ' You already have a locked box — you unlock it and find a tiny fridge with raw meat inside!';
+                    }
+                    showToast(
+                      'Now it is dark again so you must search between the shards. You cut yourself but find a KEY on the ground!' +
+                        extraMsg,
+                      5500
+                    );
+                  }
+                },
+                {
+                  label: 'Leave It For Now',
+                  onClick: () => {
+                    showToast('The bulb swings silently above you.');
+                  }
+                }
+              ]
+            });
+          } else if (!state.room0BulbBroken) {
+            showChoiceModal({
+              title: 'Door 0 — The Hanging Bulb',
+              desc: 'Only one light bulb is hanging in the middle of the room. Something glints inside it. Break the bulb?',
+              buttons: [
+                {
+                  label: 'Break Bulb & Search Shards',
+                  danger: true,
+                  onClick: () => {
+                    audio.playBulbBreak();
+                    state.room0BulbBroken = true;
+                    if (room0Light) room0Light.intensity = 0.08;
+                    if (room0BulbMesh) room0BulbMesh.visible = false;
+                    if (room0ShardsGroup) room0ShardsGroup.visible = true;
+                    addItem('key', 0);
+                    let extraMsg = '';
+                    if (hasItem('locked box') && !hasItem('raw meat')) {
+                      addItem('raw meat', 0);
+                      extraMsg = ' You unlock your locked box and find raw meat inside!';
+                    }
+                    showToast('You cut yourself on the shards and find a KEY!' + extraMsg, 5000);
+                  }
+                },
+                { label: 'Step Back', onClick: () => {} }
+              ]
+            });
+          }
+        } else {
+          if (hasItem('locked box') && !hasItem('raw meat')) {
+            addItem('raw meat', 0);
+            showToast(
+              'You already have the key. You open the locked box and see that it is a tiny fridge with RAW MEAT inside. Maybe someone could eat that.',
+              5500
+            );
+          } else if (isDirectInteract) {
+            showToast('You have already collected the key from the bulb. There is nothing left here.');
+          } else {
+            showToast('You have already collected the key from the bulb. There is nothing left here.');
+          }
+        }
+      } else if (roomId === 1) {
+        addItem('painting', 1);
+        showToast(
+          'Creepy painting: On the left a lion stands on a chair changing a broken light bulb; on the right a clown tries to solve a complex equation.',
+          5500
+        );
+      } else if (roomId === 2) {
+        const already = hasItem('1010011');
+        addItem('1010011', 2);
+        showToast(
+          already
+            ? 'This is the same code as you saw before: 1010011'
+            : 'You see a series of numbers on the wall. Maybe it is good for something: 1010011',
+          5000
+        );
+      } else if (roomId === 3) {
+        addItem('cat video with number 2', 3);
+        showToast(
+          'Projected on the wall: a small cat runs into a kitchen and eats from a bowl with the number 2 on it.',
+          5200
+        );
+      } else if (roomId === 4) {
+        addItem('board with 7 light bulbs', 4);
+        if (state.switches_value === '1010011') {
+          addItem('bulbs with digit 6', 4);
+          showToast('The switches are shining nicely and a number 6 slowly appears on the board!', 5500);
+        } else {
+          showToast(
+            'An empty-looking board on the wall with seven light bulbs above it. No switches in this room—maybe somewhere else.',
+            5200
+          );
+        }
+      } else if (roomId === 5) {
+        const already = hasItem('equation');
+        addItem('equation', 5);
+        showToast(
+          already
+            ? 'The equation is x = 10111 - 10001'
+            : 'Equation on the wall: x = 10111 - 10001. How could that x be a one digit number?',
+          5200
+        );
+      } else if (roomId === 6) {
+        addItem('hungry looking lion', 6);
+        if (!state.room6LionMoved) {
+          audio.playLionGrowl();
+        }
+        showChoiceModal({
+          title: 'Door 6 — The Hungry Lion',
+          desc: state.room6LionMoved
+            ? 'The lion is distracted in the corner, leaving the wall behind it exposed. Inspect behind the lion?'
+            : 'Holy cow! There is a hungry-looking lion lying on the ground looking right at you. There is something on the wall behind the lion.\n\nDo you want to push the lion away from the wall?',
+          buttons: [
+            {
+              label: 'Yes — Push / Lure Lion',
+              danger: !hasItem('raw meat'),
+              onClick: () => {
+                if (!hasItem('raw meat')) {
+                  audio.playLionGrowl();
+                  state.lion_eat = true;
+                  state.inGame = false;
+                  endGame(
+                    false,
+                    'You tried to push the lion away with bare hands. The lion gets a little angry and eats you. GAME OVER'
+                  );
+                } else {
+                  state.room6LionMoved = true;
+                  addItem('digit number 4 behind the lion', 6);
+                  buildRoomInterior(6);
+                  showToast(
+                    'You throw the raw meat to the corner and the lion jumps after it. There is a number 4 on the wall!',
+                    5500
+                  );
+                }
+              }
+            },
+            {
+              label: 'No — Maybe Next Time',
+              onClick: () => {
+                showToast('Maybe you try it next time.');
+              }
+            }
+          ]
+        });
+      } else if (roomId === 7) {
+        if (!hasItem('axe on the floor')) {
+          addItem('axe on the floor', 7);
+          buildRoomInterior(7);
+          showToast('You find an AXE on the floor. At least your hand is not empty now.', 4500);
+        } else {
+          showToast('This room is empty now.');
+        }
+      } else if (roomId === 8) {
+        addItem('painting with clowns and cat', 8);
+        showToast(
+          'Disturbing painting: a burning building and two clowns climbing a ladder toward a window with a question mark (?). One clown has a cat in his hand.',
+          5800
+        );
+      } else if (roomId === 9) {
+        addItem('paper message - binary to decimal', 9);
+        showToast(
+          'Piece of paper on the floor: "binary to decimal". It must be some clue to another room.',
+          5000
+        );
+      } else if (roomId === 10) {
+        addItem('escape door', 10);
+        if (isDirectInteract || !state.roomsVisited.includes('10_prompted')) {
+          state.roomsVisited.push('10_prompted');
+        }
+        showChoiceModal({
+          title: 'Door 10 — The Door to Freedom',
+          desc: `This is the room to the free world. A 4-digit lock guards the inner door.\nYou have ${state.chances} guess(es) left before the door locks forever.\n\nDo you want to guess the 4-digit code now?`,
+          extraHtml: `
+            <div id="code-input-wrap" class="pt-1">
+              <label class="block text-xs uppercase tracking-wider text-neutral-400 mb-1">4-Digit Password</label>
+              <input id="escape-code-input" type="text" maxlength="4" placeholder="e.g. 1234"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-black/60 border border-white/20 font-mono-tech text-lg tracking-[0.35em] text-center text-amber-300 focus:outline-none focus:border-red-500" />
+            </div>
+          `,
+          buttons: [
+            {
+              label: 'Submit Code',
+              danger: true,
+              onClick: () => {
+                const inp = document.getElementById('escape-code-input');
+                const guessVal = (inp ? inp.value : '').trim();
+                if (guessVal === CODE_SOLUTION) {
+                  audio.playSuccess();
+                  state.win = true;
+                  state.inGame = false;
+                  endGame(true, 'Congratulations, you made it out! You unlocked the final door and escaped.');
+                } else {
+                  audio.playSwitchClick();
+                  state.chances -= 1;
+                  updateHUD();
+                  if (state.chances <= 0) {
+                    state.inGame = false;
+                    endGame(
+                      false,
+                      'You tried to open the door three times but could not open it. Everything is dark now, you are trapped in the room forever. GAME OVER'
+                    );
+                  } else {
+                    showToast(
+                      `The lock remains still. You have ${state.chances} ${state.chances === 1 ? 'life' : 'lives'} left.`,
+                      4500
+                    );
+                  }
+                }
+              }
+            },
+            {
+              label: 'No — Maybe Next Time',
+              onClick: () => {
+                showToast('Maybe next time.');
+              }
+            }
+          ]
+        });
+      } else if (roomId === 11) {
+        addItem('clown with three balloons', 11);
+        showToast('There is a clown standing in the middle of the room, holding three balloons.', 4500);
+      } else if (roomId === 12) {
+        addItem('7 switches on the wall', 12);
+        showChoiceModal({
+          title: 'Door 12 — Seven Wall Switches',
+          desc:
+            'You see seven switches on the wall but there are no lamps in the room.\n' +
+            'Type a 7-digit number using 1 (on) and 0 (off), e.g. 0000000 -> all switches off.',
+          extraHtml: `
+            <div>
+              <label class="block text-xs uppercase tracking-wider text-neutral-400 mb-1">7-Bit Switch Value (Current: ${state.switches_value})</label>
+              <input id="switches-7-input" type="text" maxlength="7" value="${state.switches_value}"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-black/60 border border-white/20 font-mono-tech text-lg tracking-[0.28em] text-center text-emerald-300 focus:outline-none focus:border-emerald-500" />
+            </div>
+          `,
+          buttons: [
+            {
+              label: 'Apply Switches',
+              onClick: () => {
+                const inp = document.getElementById('switches-7-input');
+                const val = (inp ? inp.value : '').trim();
+                if (/^[01]{7}$/.test(val)) {
+                  audio.playSwitchClick();
+                  state.switches_value = val;
+                  updateHUD();
+                  buildRoomInterior(12);
+                  showToast(`Switches set to ${state.switches_value}. I hope this will work.`, 4200);
+                } else {
+                  showToast('You should try with exactly 7 numbers (0 or 1).', 4200);
+                }
+              }
+            },
+            { label: 'Cancel', onClick: () => {} }
+          ]
+        });
+      } else if (roomId === 13) {
+        addItem('damaged wooden board', 13);
+        if (!state.room13WoodBroken) {
+          if (hasItem('axe on the floor')) {
+            showChoiceModal({
+              title: 'Door 13 — Damaged Wooden Board',
+              desc:
+                'There is a wooden board on the wall. It is damaged and there is a hole on it. You look inside and see something.\n\nUse your axe to break the wood?',
+              buttons: [
+                {
+                  label: 'Break Wood With Axe',
+                  danger: true,
+                  onClick: () => {
+                    audio.playBulbBreak();
+                    state.room13WoodBroken = true;
+                    addItem('locked box', 13);
+                    let extra = '';
+                    if (hasItem('key') && !hasItem('raw meat')) {
+                      addItem('raw meat', 13);
+                      extra = ' You also have the key—you open the box and find a tiny fridge with RAW MEAT inside!';
+                    }
+                    buildRoomInterior(13);
+                    showToast('You use the axe to break the wood and find a locked box inside!' + extra, 5500);
+                  }
+                },
+                { label: 'Leave It', onClick: () => {} }
+              ]
+            });
+          } else {
+            showToast(
+              'There is a damaged wooden board with a hole on it. You could probably crush the wood with some strong tool.',
+              5000
+            );
+          }
+        } else if (hasItem('locked box') && !hasItem('raw meat')) {
+          if (hasItem('key')) {
+            addItem('raw meat', 13);
+            buildRoomInterior(13);
+            showToast(
+              'You open the box with your key and see that it is a tiny fridge with RAW MEAT inside. Maybe someone could eat that.',
+              5500
+            );
+          } else {
+            showToast('You found a locked box inside the hole, but you need a key to open it.', 4500);
+          }
+        } else {
+          showToast('The cavity behind the broken board has already been searched.');
+        }
+      }
+    }
+
+    /**
+     * =========================================================================
+     * UI, MODALS, JOURNAL ("STORY SO FAR"), & END SCREEN
+     * =========================================================================
+     */
+    let toastTimeout = null;
+    function showToast(message, duration = 4000) {
+      const toast = document.getElementById('event-toast');
+      const textEl = document.getElementById('event-toast-text');
+      textEl.textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, duration);
+    }
+
+    function showChoiceModal({ title, desc, extraHtml = '', buttons = [] }) {
+      const modal = document.getElementById('choice-modal');
+      const titleEl = document.getElementById('choice-title');
+      const descEl = document.getElementById('choice-desc');
+      const extraEl = document.getElementById('choice-extra');
+      const btnsEl = document.getElementById('choice-buttons');
+
+      titleEl.textContent = title;
+      descEl.textContent = desc;
+      extraEl.innerHTML = extraHtml;
+      btnsEl.innerHTML = '';
+
+      state.modalOpen = true;
+      if (document.pointerLockElement === canvas) {
+        document.exitPointerLock();
+      }
+
+      buttons.forEach((b) => {
+        const btn = document.createElement('button');
+        btn.textContent = b.label;
+        btn.className = b.danger
+          ? 'px-4 py-2 rounded-lg bg-red-700 hover:bg-red-600 text-white text-xs font-semibold transition'
+          : 'px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-neutral-100 text-xs font-semibold transition';
+        btn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          state.modalOpen = false;
+          if (b.onClick) b.onClick();
+        });
+        btnsEl.appendChild(btn);
+      });
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function updateHUD() {
+      const locEl = document.getElementById('hud-location');
+      if (state.currentView === 'hub') {
+        locEl.textContent = 'Central Hub (Doors 0–13)';
+      } else {
+        locEl.textContent = `Room Behind Door ${state.currentRoom}`;
+      }
+
+      const pips = document.querySelectorAll('.chance-pip');
+      pips.forEach((pip, i) => {
+        if (i < state.chances) {
+          pip.className = 'chance-pip w-3 h-3 rounded-full bg-red-600 shadow-[0_0_8px_rgba(220,38,38,0.8)]';
+        } else {
+          pip.className = 'chance-pip w-3 h-3 rounded-full bg-neutral-800 border border-white/15';
+        }
+      });
+
+      document.getElementById('hud-switches').textContent = state.switches_value;
+      document.getElementById('item-count-badge').textContent = String(state.items.length);
+
+      const overlay = document.getElementById('horror-overlay');
+      if (state.chances <= 1 || state.currentRoom === 6) {
+        overlay.classList.add('danger-pulse');
+      } else {
+        overlay.classList.remove('danger-pulse');
+      }
+    }
+
+    function openJournal() {
+      const modal = document.getElementById('journal-modal');
+      const content = document.getElementById('journal-content');
+      state.modalOpen = true;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+
+      if (state.items.length === 0 && state.roomsVisited.length === 0) {
+        content.innerHTML = `<p class="text-neutral-400 italic">You haven't gathered any clues or items yet. Walk up to a numbered door (0–13) and open it.</p>`;
+      } else {
+        const itemsHtml = state.items.length
+          ? `<ul class="space-y-1.5">${state.items
+              .map(
+                (it) =>
+                  `<li class="px-3 py-2 rounded-lg bg-white/5 border border-white/10 font-mono-tech text-xs text-amber-200">• ${it}</li>`
+              )
+              .join('')}</ul>`
+          : `<p class="text-neutral-400 text-xs">No items collected yet.</p>`;
+
+        const visitedNums = state.roomsVisited.filter((r) => /^\d+$/.test(r));
+        content.innerHTML = `
+          <div>
+            <div class="text-xs uppercase tracking-wider text-neutral-400 mb-1.5">Rooms Entered</div>
+            <div class="font-mono-tech text-xs text-neutral-200">${visitedNums.length ? visitedNums.join(', ') : 'None yet'}</div>
+          </div>
+          <div>
+            <div class="text-xs uppercase tracking-wider text-neutral-400 mb-1.5">Collected Items & Clues</div>
+            ${itemsHtml}
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-xs font-mono-tech">
+            <div class="p-2.5 rounded-lg bg-black/40 border border-white/10">Switches: <span class="text-emerald-300">${state.switches_value}</span></div>
+            <div class="p-2.5 rounded-lg bg-black/40 border border-white/10">Guesses Left: <span class="text-red-400">${state.chances}</span></div>
+          </div>
+        `;
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function endGame(isWin, message) {
+      const modal = document.getElementById('end-modal');
+      const kicker = document.getElementById('end-kicker');
+      const title = document.getElementById('end-title');
+      const msg = document.getElementById('end-message');
+      const stats = document.getElementById('end-stats');
+      const btn = document.getElementById('btn-start-restart');
+
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+
+      kicker.textContent = isWin ? 'You Escaped' : 'Trapped Forever';
+      kicker.className = isWin
+        ? 'text-xs uppercase tracking-[0.28em] text-emerald-400 font-semibold'
+        : 'text-xs uppercase tracking-[0.28em] text-red-500 font-semibold';
+
+      title.textContent = isWin ? 'Freedom Found' : 'GAME OVER';
+      title.className = isWin
+        ? 'font-horror text-4xl sm:text-5xl font-bold text-emerald-300 leading-tight'
+        : 'font-horror text-4xl sm:text-5xl font-bold text-red-500 leading-tight';
+
+      msg.textContent = message;
+      stats.classList.remove('hidden');
+      stats.textContent = `Items Discovered: ${state.items.length} | Switches: ${state.switches_value} | Chances Left: ${state.chances}`;
+      btn.textContent = 'Play Again';
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function resetGame() {
+      state.inGame = true;
+      state.currentView = 'hub';
+      state.currentRoom = null;
+      state.roomsVisited = [];
+      state.items = [];
+      state.switches_value = '0000000';
+      state.chances = 3;
+      state.lion_eat = false;
+      state.win = false;
+      state.room0LightOn = false;
+      state.room0BulbBroken = false;
+      state.room6LionMoved = false;
+      state.room13WoodBroken = false;
+      state.modalOpen = false;
+
+      roomGroup.visible = false;
+      hubGroup.visible = true;
+      camera.position.set(0, 1.65, 5.5);
+      yaw = 0;
+      pitch = 0;
+
+      updateHUD();
+      document.getElementById('end-modal').classList.add('hidden');
+      document.getElementById('end-modal').classList.remove('flex');
+      showToast('You wake up surrounded by 14 doors (0–13). Find the digits and unlock Door 10.');
+    }
+
+    /**
+     * =========================================================================
+     * PLAYER MOVEMENT, MOUSE / TOUCH LOOK, & RAYCAST INTERACTION
+     * =========================================================================
+     */
+    const keys = {};
+    let yaw = 0;
+    let pitch = 0;
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let stepTimer = 0;
+    let heartbeatTimer = 0;
+
+    const raycaster = new THREE.Raycaster();
+    const centerNDC = new THREE.Vector2(0, 0);
+    let currentHoveredInteractable = null;
+
+    function triggerInteraction() {
+      if (!state.inGame || state.modalOpen) return;
+      audio.init();
+
+      if (!currentHoveredInteractable) {
+        // Fallback if player is near a door in the hub
+        if (state.currentView === 'hub') {
+          const hit = findNearestDoorInFront();
+          if (hit) {
+            enterDoor(hit.doorId);
+          }
+        }
+        return;
+      }
+
+      const data = currentHoveredInteractable.userData.interactData;
+      if (!data) return;
+
+      if (data.type === 'door') {
+        enterDoor(data.doorId);
+      } else if (data.type === 'return_hub') {
+        returnToHub();
+      } else if (data.type === 'room12_switch') {
+        const idx = data.index;
+        const chars = state.switches_value.split('');
+        chars[idx] = chars[idx] === '1' ? '0' : '1';
+        state.switches_value = chars.join('');
+        audio.playSwitchClick();
+        updateHUD();
+        buildRoomInterior(12);
+        showToast(`Switch ${idx + 1} toggled → Switches: ${state.switches_value}`);
+      } else if (state.currentRoom !== null) {
+        runRoomLogic(state.currentRoom, true);
+      }
+    }
+
+    function findNearestDoorInFront() {
+      let best = null;
+      let bestDist = 3.2;
+      interactables.forEach((obj) => {
+        const d = obj.userData.interactData;
+        if (!d || d.type !== 'door') return;
+        const pos = new THREE.Vector3();
+        obj.getWorldPosition(pos);
+        const dist = pos.distanceTo(camera.position);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      });
+      return best;
+    }
+
+    function updateRaycast() {
+      const promptEl = document.getElementById('interaction-prompt');
+      const labelEl = document.getElementById('interaction-label');
+      const crosshair = document.getElementById('crosshair');
+
+      if (!state.inGame || state.modalOpen) {
+        promptEl.classList.add('opacity-0');
+        crosshair.classList.remove('active-target');
+        currentHoveredInteractable = null;
+        return;
+      }
+
+      raycaster.setFromCamera(centerNDC, camera);
+      const activeGroup = state.currentView === 'hub' ? hubGroup : roomGroup;
+      const hits = raycaster.intersectObjects(activeGroup.children, true);
+
+      let found = null;
+      for (let i = 0; i < hits.length; i++) {
+        if (hits[i].distance > 6.5) break;
+        let obj = hits[i].object;
+        while (obj) {
+          if (obj.userData && obj.userData.interactData) {
+            found = obj;
+            break;
+          }
+          obj = obj.parent;
+        }
+        if (found) break;
+      }
+
+      currentHoveredInteractable = found;
+      if (found) {
+        const d = found.userData.interactData;
+        labelEl.textContent = d.label;
+        promptEl.classList.remove('opacity-0');
+        promptEl.classList.add('opacity-100');
+        crosshair.classList.add('active-target');
+      } else {
+        promptEl.classList.remove('opacity-100');
+        promptEl.classList.add('opacity-0');
+        crosshair.classList.remove('active-target');
+      }
+    }
+
+    // Event Listeners
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (e.code === 'KeyE') {
+        triggerInteraction();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (!state.inGame || state.modalOpen) return;
+      audio.init();
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+
+      // Request pointer lock on desktop if not already locked
+      if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+        try {
+          canvas.requestPointerLock();
+        } catch (_) {}
+      }
+
+      if (e.button === 0 && currentHoveredInteractable) {
+        triggerInteraction();
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!state.inGame || state.modalOpen) return;
+      const sensitivity = 0.0024;
+      if (document.pointerLockElement === canvas) {
+        yaw -= e.movementX * sensitivity;
+        pitch -= e.movementY * sensitivity;
+      } else if (isDragging) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        yaw -= dx * sensitivity * 1.3;
+        pitch -= dy * sensitivity * 1.3;
+      }
+      pitch = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, pitch));
+    });
+
+    // Touch controls binding
+    function bindTouchHold(btnId, keyCode) {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        audio.init();
+        keys[keyCode] = true;
+      });
+      btn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        keys[keyCode] = false;
+      });
+      btn.addEventListener('touchcancel', () => {
+        keys[keyCode] = false;
+      });
+    }
+    bindTouchHold('touch-fwd', 'KeyW');
+    bindTouchHold('touch-back', 'KeyS');
+    bindTouchHold('touch-left', 'KeyA');
+    bindTouchHold('touch-right', 'KeyD');
+    document.getElementById('touch-interact').addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      triggerInteraction();
+    });
+
+    // UI Buttons
+    document.getElementById('btn-start-restart').addEventListener('click', () => {
+      audio.init();
+      resetGame();
+    });
+
+    document.getElementById('btn-journal').addEventListener('click', () => {
+      audio.init();
+      openJournal();
+    });
+
+    document.getElementById('close-journal').addEventListener('click', () => {
+      const m = document.getElementById('journal-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+      state.modalOpen = false;
+    });
+
+    document.getElementById('btn-help').addEventListener('click', () => {
+      state.modalOpen = true;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      const m = document.getElementById('help-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    });
+
+    document.getElementById('close-help').addEventListener('click', () => {
+      const m = document.getElementById('help-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+      state.modalOpen = false;
+    });
+
+    document.getElementById('btn-audio').addEventListener('click', () => {
+      audio.init();
+      const on = audio.toggle();
+      document.getElementById('btn-audio').textContent = on ? 'Audio: ON' : 'Audio: OFF';
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    /**
+     * =========================================================================
+     * MAIN ANIMATION LOOP
+     * =========================================================================
+     */
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      if (state.inGame && !state.modalOpen) {
+        // Movement vector relative to yaw
+        const moveSpeed = 4.3;
+        let forward = 0;
+        let right = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+        if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) right += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) right -= 1;
+
+        const isMoving = forward !== 0 || right !== 0;
+        if (isMoving) {
+          const sinY = Math.sin(yaw);
+          const cosY = Math.cos(yaw);
+          const vx = (-sinY * forward + cosY * right);
+          const vz = (-cosY * forward - sinY * right);
+          const len = Math.hypot(vx, vz) || 1;
+
+          const nextX = camera.position.x + (vx / len) * moveSpeed * dt;
+          const nextZ = camera.position.z + (vz / len) * moveSpeed * dt;
+
+          const bound = state.currentView === 'hub' ? 10.2 : 4.6;
+          const clampedX = Math.max(-bound, Math.min(bound, nextX));
+          const clampedZ = Math.max(-bound, Math.min(bound, nextZ));
+
+          // Hub center pillar collision
+          let blocked = false;
+          if (state.currentView === 'hub') {
+            for (const c of colliders) {
+              if (Math.hypot(clampedX - c.x, clampedZ - c.z) < c.r + 0.35) {
+                blocked = true;
+              }
+            }
+          }
+          if (!blocked) {
+            camera.position.x = clampedX;
+            camera.position.z = clampedZ;
+          }
+
+          stepTimer += dt;
+          if (stepTimer > 0.44) {
+            stepTimer = 0;
+            audio.playFootstep();
+          }
+        } else {
+          stepTimer = 0.25;
+        }
+
+        // Subtle horror breathing & head-bob
+        const bob = isMoving ? Math.sin(elapsed * 11) * 0.045 : Math.sin(elapsed * 2.1) * 0.012;
+        camera.position.y = 1.65 + bob;
+
+        const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(euler);
+
+        playerLight.position.copy(camera.position);
+
+        // Flickering hub light
+        hubCeilingLight.intensity = 1.35 + Math.sin(elapsed * 17) * 0.14 + (Math.random() > 0.985 ? -0.7 : 0);
+
+        // Room 3 projected cat animation
+        if (state.currentView === 'room' && state.currentRoom === 3 && catVideoCanvas && catVideoTexture) {
+          updateCatVideoCanvas(catVideoCanvas, elapsed);
+          catVideoTexture.needsUpdate = true;
+        }
+
+        // Heartbeat tension when 1 chance left or facing lion
+        if (state.chances === 1 || (state.currentView === 'room' && state.currentRoom === 6 && !state.room6LionMoved)) {
+          heartbeatTimer += dt;
+          if (heartbeatTimer > 1.05) {
+            heartbeatTimer = 0;
+            audio.playHeartbeat();
+          }
+        }
+
+        updateRaycast();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      animate();
+    };
+  </script>
+</body>
+</html>
